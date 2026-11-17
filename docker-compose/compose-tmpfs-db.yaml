@@ -1,0 +1,7 @@
+# Data of the PostgreSQL server in memory (ORO_SERVICES_TMPFS=tmpfs), instead of the volume of the image on disk.
+# The pgsql image of this branch declares the volume on PGDATA (/var/lib/postgresql/data), so the tmpfs is there.
+# Included by compose-common.yaml.
+services:
+  db:
+    tmpfs:
+      - /var/lib/postgresql/data
