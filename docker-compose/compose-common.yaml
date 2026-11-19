@@ -588,6 +588,7 @@ services:
       - .env-ce-${ORO_CE-no}${ORO_SERVICES_TLS:+-tls}
     environment:
       ORO_ENV:
+      ORO_IMAGE_TAG_OLD:
     depends_on:
       "volume-init":
         condition: service_completed_successfully
@@ -606,6 +607,7 @@ services:
       - .env-ce-${ORO_CE-no}${ORO_SERVICES_TLS:+-tls}
     environment:
       ORO_ENV: test
+      ORO_IMAGE_TAG_OLD:
     depends_on:
       <<: *default-depends_on
     volumes:
