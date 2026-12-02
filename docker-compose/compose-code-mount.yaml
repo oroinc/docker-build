@@ -23,9 +23,11 @@ services:
     volumes:
       - *source
   # The application image runs the install of the test environment: the test image has a copy of the application.
+  # Its entrypoint has no console command, so the command is the one the entrypoint of the test image runs for it.
   # What it writes outside the cache goes to tmpfs, as it goes to the container in the copy mode
   install-test:
     image: $ORO_IMAGE:$ORO_IMAGE_TAG
+    command: php /var/www/oro/bin/console oro:install --timeout=3600
     tmpfs:
       # uid and gid of www-data
       - /var/www/oro/var/logs:uid=2002,gid=2001

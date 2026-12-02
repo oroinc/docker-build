@@ -193,7 +193,7 @@ docker buildx build --load --build-arg ORO_BASELINE_VERSION --build-arg ORO_CODE
 
 What changes (`compose-code-mount.yaml`):
  - `volume-init`, `web-init`, `install`, `install-test`, `restore`, `update`, `warmup-cache`, `php-fpm-app`, `web`, `ws`, `consumer` and `cron` mount the source folder read-only at `/var/www/oro`, over the image mount of the prod folder mode or the volume `oro_app` of the dev folder mode. The writable folders are the volumes of those modes, as before: the services never write to the source folder. The folders they are mounted on must exist in the source folder, because a read-only mount can't get new mount points: `var/cache`, `var/logs`, `var/sessions`, `var/data` and `var/maintenance`, and `public/media` with `ORO_FILE_STORAGE_SERVICE=file`.
- - `install-test` runs from the application image, with the code of the source folder: the test image has a copy of the application. Its `var/logs` and `var/data` are tmpfs: in the copy mode they are written to the container.
+ - `install-test` runs from the application image, with the code of the source folder: the test image has a copy of the application. It runs `php bin/console oro:install` itself, because the entrypoint of the application image has no `console` command. Its `var/logs` and `var/data` are tmpfs: in the copy mode they are written to the container.
  - `php-fpm-app`, `ws` and `consumer` check the files for changes (`PHP_OPCACHE_VALIDATE_TIMESTAMPS=1`). The cache of the application (`var/cache`) is not rebuilt by itself in the `prod` environment: clear it, or use `ORO_ENV=dev`.
  - `restore` does not copy the cache of the init image: it was built for the code of that image.
 
