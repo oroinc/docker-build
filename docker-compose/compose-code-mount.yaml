@@ -22,9 +22,14 @@ services:
   install:
     volumes:
       - *source
-  # The application image runs the install of the test environment: the test image has a copy of the application
+  # The application image runs the install of the test environment: the test image has a copy of the application.
+  # What it writes outside the cache goes to tmpfs, as it goes to the container in the copy mode
   install-test:
     image: $ORO_IMAGE:$ORO_IMAGE_TAG
+    tmpfs:
+      # uid and gid of www-data
+      - /var/www/oro/var/logs:uid=2002,gid=2001
+      - /var/www/oro/var/data:uid=2002,gid=2001
     volumes:
       - *source
   restore:
