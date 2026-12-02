@@ -1,0 +1,105 @@
+
+ARG ORO_BASELINE_VERSION=master-latest
+ARG ORO_PUBLIC_PROJECT=harborio.oro.cloud/oro-platform-public
+ARG ORO_IMAGE_FROM=${ORO_PUBLIC_PROJECT}/builder
+
+FROM ${ORO_IMAGE_FROM}:${ORO_BASELINE_VERSION}
+
+ARG ORO_IMAGE_FROM
+ARG ORO_BASELINE_VERSION
+# The user of the image has the IDs of the host user: the files written to the mounted source folder stay owned by them
+ARG USER_ID=1000
+ARG GROUP_ID=1000
+ARG GH_VERSION=2.106.0
+# Resolve it to the current release when building: a constant `latest` is served from the build cache forever
+ARG CLAUDE_CODE_VERSION=latest
+
+LABEL com.oroinc.orocloud.app="/var/www/oro" \
+    com.oroinc.orocloud.image_type="claude" \
+    org.opencontainers.image.title="Claude Code image" \
+    org.opencontainers.image.description="Claude Code on the builder image. Runs composer, pnpm, bin/console, phpunit and behat against the application mounted at /var/www/oro" \
+    org.opencontainers.image.authors="ORO Inc." \
+    org.opencontainers.image.vendor="ORO Inc." \
+    org.opencontainers.image.base.name="${ORO_IMAGE_FROM}:${ORO_BASELINE_VERSION}"
+
+# The repositories of the base image need the credentials of the Oro mirror: the packages come from the public ones
+COPY <<EOF /etc/yum.repos.d/oro-claude-public.repo
+[ol8_public_baseos]
+name=Oracle Linux 8 BaseOS Latest (public)
+baseurl=https://yum.oracle.com/repo/OracleLinux/OL8/baseos/latest/x86_64/
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
+gpgcheck=1
+enabled=0
+
+[ol8_public_appstream]
+name=Oracle Linux 8 Application Stream (public)
+baseurl=https://yum.oracle.com/repo/OracleLinux/OL8/appstream/x86_64/
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
+gpgcheck=1
+enabled=0
+
+[ol8_public_google_chrome]
+name=Google Chrome
+baseurl=https://dl.google.com/linux/chrome/rpm/stable/x86_64
+gpgkey=https://dl.google.com/linux/linux_signing_key.pub
+gpgcheck=1
+enabled=0
+EOF
+
+# python3 and zip: the plugin scripts of Claude. Google Chrome: the chrome channel of the Playwright CLI, whose
+# `install --with-deps` supports Debian and Ubuntu only.
+RUN <<EOR
+    set -exo pipefail
+    microdnf --disablerepo='*' --enablerepo='ol8_public_*' --setopt=install_weak_deps=0 install -y \
+        python3 zip shadow-utils google-chrome-stable
+    microdnf clean all
+    python3 -c 'import json'
+    google-chrome --version
+EOR
+
+# gh: the release archive, the base image has no repository with it
+RUN <<EOR
+    set -exo pipefail
+    curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+        | tar -xz -C /tmp
+    install -m 0755 "/tmp/gh_${GH_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh
+    rm -rf "/tmp/gh_${GH_VERSION}_linux_amd64"
+    gh --version
+EOR
+
+RUN <<EOR
+    set -exo pipefail
+    npm install -g @playwright/cli
+    npm cache clean --force
+EOR
+
+# The native build of Claude Code, installed by root and copied onto the PATH: /home/app is a volume at runtime.
+# The auto-updater is off: the user of the image can't write to /usr/local/bin, updates come with a new build.
+ENV DISABLE_AUTOUPDATER=1
+RUN <<EOR
+    set -exo pipefail
+    curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}"
+    cp -L /root/.local/bin/claude /usr/local/bin/claude
+    /usr/local/bin/claude --version
+    rm -rf /root/.local/bin/claude /root/.local/share/claude /root/.local/state/claude /root/.cache/claude \
+        /root/.claude /root/.claude.json
+EOR
+
+COPY claude/managed-settings.json /etc/claude-code/managed-settings.json
+
+RUN <<EOR
+    set -exo pipefail
+    getent group "${GROUP_ID}" >/dev/null || groupadd -g "${GROUP_ID}" app
+    useradd -m -u "${USER_ID}" -g "${GROUP_ID}" -s /bin/bash app
+    chmod 0644 /etc/claude-code/managed-settings.json
+EOR
+
+# The base image installs without the dev packages: the agent runs the tests
+ENV COMPOSER_NO_DEV=0
+
+WORKDIR /var/www/oro
+USER app
+
+# Claude starts in auto mode: the container is the sandbox. More arguments of docker run or compose run are added as
+# flags of claude. Set the entrypoint (bash, bin/behat, ...) to use the image as a shell.
+ENTRYPOINT ["claude", "--dangerously-skip-permissions"]

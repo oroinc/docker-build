@@ -113,7 +113,7 @@ copy_files() {
 
 restore_cache() {
     local SRC="/oro_init/cache/$ORO_ENV" DST="$APP_FOLDER/var/cache/$ORO_ENV"
-    [[ -n "$ORO_ENV" && -d "$SRC" && "X$ORO_DOCKER_FOLDER_MODE" != 'Xdev' && -z "$ORO_IMAGE_TAG_OLD" && -n "$RESTORE_DUMP_LOADED" ]] || return 0
+    [[ -n "$ORO_ENV" && -d "$SRC" && "X$ORO_DOCKER_FOLDER_MODE" != 'Xdev' && "X$ORO_CODE" != 'Xmount' && -z "$ORO_IMAGE_TAG_OLD" && -n "$RESTORE_DUMP_LOADED" ]] || return 0
     if [[ -n "$(ls -A "$DST" 2>/dev/null)" ]]; then
         _note "Skip the cache of the install: $DST is not empty"
         return 0

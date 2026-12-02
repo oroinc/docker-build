@@ -181,6 +181,26 @@ mkdir -p $ORO_DOCKER_FOLDER_PATH/oro_{app,test}
 
 > **NOTE:** As a result of the operation of the application and tests, some files are created where the owner is the user `www-data`. To remove such files from the host, you must use `sudo` or delete as `root`.
 
+### Run the application from the source folder (ORO_CODE=mount)
+With `ORO_CODE=mount` the services read `/var/www/oro` from the source folder of the application on the host, instead of the copy in the image. The code is edited on the host and the running services use it without a new image. `copy` (the default) keeps the application in the image.
+
+ - Build the application in the source folder: `vendor/` and the assets (see `scripts/README.md`: `scripts/composer.sh`). With the dev packages (the default command of `composer.sh`) for `ORO_ENV=dev` or for tests.
+ - Build an application image without the application, it takes seconds and does not read the source folder:
+```
+docker buildx build --load --build-arg ORO_BASELINE_VERSION --build-arg ORO_CODE=mount -t ${ORO_IMAGE}:${ORO_IMAGE_TAG} -f .build/docker/Dockerfile .build/docker
+```
+ - Set `ORO_CODE=mount` in `.env` or in the environment. `ORO_SOURCE_PATH` is the source folder, relative to this folder; the default `../..` is the application that has docker-build as `.build`.
+
+What changes (`compose-code-mount.yaml`):
+ - `volume-init`, `web-init`, `install`, `install-test`, `restore`, `update`, `warmup-cache`, `php-fpm-app`, `web`, `ws`, `consumer` and `cron` mount the source folder read-only at `/var/www/oro`, over the image mount of the prod folder mode or the volume `oro_app` of the dev folder mode. The writable folders are the volumes of those modes, as before: the services never write to the source folder. The folders they are mounted on must exist in the source folder, because a read-only mount can't get new mount points: `var/cache`, `var/logs`, `var/sessions`, `var/data` and `var/maintenance`, and `public/media` with `ORO_FILE_STORAGE_SERVICE=file`.
+ - `install-test` runs from the application image, with the code of the source folder: the test image has a copy of the application.
+ - `php-fpm-app`, `ws` and `consumer` check the files for changes (`PHP_OPCACHE_VALIDATE_TIMESTAMPS=1`). The cache of the application (`var/cache`) is not rebuilt by itself in the `prod` environment: clear it, or use `ORO_ENV=dev`.
+ - `restore` does not copy the cache of the init image: it was built for the code of that image.
+
+Not supported with `ORO_CODE=mount`: the build of init images (`backup`, `backup-test`: the build needs the application in the image) and the test services `functional-init`, `functional`, `behat-init`, `behat` and `behat-remote`, which run from the test image. The init images of a CI build of the same code can be used with `restore`.
+
+> **NOTE:** `tmpfs` and an empty value of `ORO_SERVICES_TMPFS` work as before. Values of `ORO_CODE` other than `copy` and `mount` are not supported: the name of the include file is built from the value, and compose fails with `compose-code-...yaml: no such file or directory`.
+
 ### Enable xdebug
 
 [Xdebug](https://xdebug.org) is an extension for PHP, and provides a range of features to improve the PHP development experience.

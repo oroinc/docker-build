@@ -10,6 +10,9 @@ include:
       - compose-proxy-${ORO_APP_PROTOCOL}.yaml
       - compose-${ORO_DOCKER_FOLDER_MODE:-prod}.yaml
       - compose${ORO_DEBUGGER}.yaml
+      # The application from the image (ORO_CODE=copy, the default) or from the source folder (ORO_CODE=mount).
+      # After compose${ORO_DEBUGGER}.yaml: in mount mode volume-init takes the application image instead of the init image
+      - compose-code-${ORO_CODE:-copy}.yaml
       # TLS for Redis, RabbitMQ, Elasticsearch, PostgreSQL, SMTP and Gotenberg: ORO_SERVICES_TLS=tls, otherwise compose-no.yaml
       - compose-${ORO_SERVICES_TLS:-no}.yaml
       # The cache in memory (ORO_SERVICES_TMPFS=tmpfs), otherwise compose-no.yaml. Must stay the last include

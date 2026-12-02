@@ -1,0 +1,63 @@
+# Used if ORO_CODE=mount: the application is read from the source folder on the host instead of the image.
+# The source folder (ORO_SOURCE_PATH, default: the folder that contains docker-build as .build) is mounted read-only at
+# /var/www/oro, over the image mount of the prod folder mode or the volume oro_app of the dev folder mode. The writable
+# folders stay the volumes of those modes. Build the application image with --build-arg ORO_CODE=mount: it has no
+# application, so the build does not need vendor/ or the built assets, the source folder must have them.
+x-source: &source
+  type: bind
+  source: ${ORO_SOURCE_PATH:-../..}
+  target: /var/www/oro
+  read_only: true
+
+services:
+  volume-init:
+    # compose-xdebug.yaml runs it from the init image, which a local build in this mode does not have (backup needs
+    # the application in the image). The application image has the same /etc/php.d.
+    image: $ORO_IMAGE:$ORO_IMAGE_TAG
+    volumes:
+      - *source
+  web-init:
+    volumes:
+      - *source
+  install:
+    volumes:
+      - *source
+  # The application image runs the install of the test environment: the test image has a copy of the application
+  install-test:
+    image: $ORO_IMAGE:$ORO_IMAGE_TAG
+    volumes:
+      - *source
+  restore:
+    environment:
+      # restore does not copy the cache of the init image: it was built for the code of that image
+      ORO_CODE: mount
+    volumes:
+      - *source
+  update:
+    volumes:
+      - *source
+  warmup-cache:
+    volumes:
+      - *source
+  # The long-running PHP processes check the files for changes: the source folder is edited while they run
+  php-fpm-app:
+    environment:
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: 1
+    volumes:
+      - *source
+  ws:
+    environment:
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: 1
+    volumes:
+      - *source
+  consumer:
+    environment:
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: 1
+    volumes:
+      - *source
+  cron:
+    volumes:
+      - *source
+  web:
+    volumes:
+      - *source

@@ -40,6 +40,26 @@ Create image:
 docker buildx build --load --pull --rm --build-context test="../../docker-build/docker" -t us.gcr.io/oro-product-development/orocommerce-enterprise-application-test:master-latest -f ../../docker-build/docker/Dockerfile-test .
 ```
 
+### Application runtime image without the application (ORO_CODE=mount)
+With `--build-arg ORO_CODE=mount` the runtime image has no application: the services of docker compose mount the source folder at `/var/www/oro` (see `docker-compose/README.md`, "Run the application from the source folder"). The build does not read the build context, so it needs neither `vendor/` nor the assets. The default `ORO_CODE=copy` builds the image as above.
+
+Create image:
+```
+docker buildx build --load --pull --rm --build-arg ORO_BASELINE_VERSION --build-arg ORO_CODE=mount -t us.gcr.io/oro-product-development/orocommerce-enterprise-application:local -f ../../docker-build/docker/Dockerfile ../../docker-build/docker
+```
+
+### Claude Code image
+The Claude Code image runs Claude Code with the toolchain of the builder image (PHP, Composer, Node, pnpm), against the application mounted at `/var/www/oro`: composer, pnpm, `bin/console`, phpunit and behat. It adds Claude Code (the native build, `CLAUDE_CODE_VERSION`), the GitHub CLI (`GH_VERSION`), the Playwright CLI with Google Chrome, python3 and zip. The packages come from the public Oracle Linux repositories: the repositories of the base image need the credentials of the Oro mirror.
+
+The image is built locally, not by CI: its user `app` has the IDs of the host user (`USER_ID`, `GROUP_ID`), so the files written to the mounted source folder stay owned by that user. Its entrypoint is `claude --dangerously-skip-permissions`, and `/etc/claude-code/managed-settings.json` starts Claude in auto mode: the container is the sandbox. Mount a volume at `/home/app` to keep the login of Claude and `gh` between runs.
+
+Image name example: `us.gcr.io/oro-product-development/orocommerce-enterprise-application-claude`
+
+Create image:
+```
+docker buildx build --load --pull --rm --build-arg ORO_BASELINE_VERSION --build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g) --build-arg CLAUDE_CODE_VERSION=<version> -t us.gcr.io/oro-product-development/orocommerce-enterprise-application-claude:local -f ../../docker-build/docker/Dockerfile-claude ../../docker-build/docker
+```
+
 ### Application init images
 Application init images contains data of PostgreSQL and MongoDB. They allow to restore data quickly and avoid running the installation procedure. It can also be used to create a backup and restore data. To build this image, a previously built image with the application is used. Installing additional packages and entrypoint.
 
