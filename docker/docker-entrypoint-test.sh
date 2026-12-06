@@ -35,6 +35,7 @@ _mysql_stat_write_query() {
     local timeout="${3:-5}"
     local max_attempts="${4:-3}"
     local attempt=1
+    local delay
     local error_file
     local tmp_file
 
@@ -50,8 +51,12 @@ _mysql_stat_write_query() {
 
         [[ -s "$tmp_file" ]] && cat "$tmp_file" >>"$error_file"
         if [[ $attempt -lt $max_attempts ]] && grep -Eq 'ERROR (1213|1205) ' "$tmp_file"; then
-            _warn "Retrying MySQL stat write after transient lock error (attempt $attempt/$max_attempts)"
+            # Builds that collided retry in lockstep unless the pause differs between them.
+            delay=$((2 ** (attempt - 1)))
+            delay=$((delay + RANDOM % (delay + 1)))
+            _warn "Retrying MySQL stat write after transient lock error in ${delay}s (attempt $attempt/$max_attempts)"
             rm -f "$tmp_file"
+            sleep "$delay"
             attempt=$((attempt + 1))
             continue
         fi
@@ -87,9 +92,10 @@ _update_priority_time() {
     local table_name="$2"
     local build_tag="$3"
 
-    # Wrap the aggregate in an extra derived table so MySQL materializes it and
-    # does not reject the self-reference with ERROR 1093 during the UPDATE.
-    _mysql_stat_write_query "$db_name" "UPDATE ${table_name} AS t1 LEFT JOIN (SELECT aggregated.path, aggregated.priority_time FROM (SELECT path, MAX(time) AS priority_time FROM ${table_name} WHERE time IS NOT NULL AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY path) AS aggregated) AS t2 ON t2.path = t1.path SET t1.priority_time = COALESCE(t2.priority_time, 0) WHERE t1.build_tag = '${build_tag}' AND t1.time IS NULL;"
+    # A data-modifying statement reads the tables of its subqueries with shared locks, so aggregating
+    # the history inside the UPDATE locks rows of every other build. CREATE ... SELECT reads it without
+    # locks, but only under READ COMMITTED, which is not the default of a local statistics database.
+    _mysql_stat_write_query "$db_name" "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED; CREATE TEMPORARY TABLE priority_tmp (KEY (path(255))) SELECT path, MAX(time) AS priority_time FROM ${table_name} WHERE time IS NOT NULL AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY path; UPDATE ${table_name} AS t1 LEFT JOIN priority_tmp AS t2 ON t2.path = t1.path SET t1.priority_time = COALESCE(t2.priority_time, 0) WHERE t1.build_tag = '${build_tag}' AND t1.time IS NULL;"
 }
 
 _get_pending_order_clause() {
